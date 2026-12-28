@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spotify-extract"
+version = "0.1.0"
+description = "Extraction de métadonnées, transcription et gestion textuelle de podcasts à partir de liens Spotify."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "httpx>=0.27.0",
+    "feedparser>=6.0.11",
+    "python-dotenv>=1.0.1",
+    "faster-whisper>=1.0.3",
+]
+
+[project.scripts]
+spotify-extract = "spotify_extract.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
