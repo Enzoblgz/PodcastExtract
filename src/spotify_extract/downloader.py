@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -9,14 +10,19 @@ import httpx
 
 
 def _safe_filename(name: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", name.strip()).strip("_")
-    return cleaned or "episode"
+    cleaned = re.sub(r'[\\/:*?"<>|]+', "_", name).strip()
+    return re.sub(r"\s+", "_", cleaned) or "episode"
 
 
-def download_from_rss(rss_url: str, dest_dir: Path, episode_title: str | None = None) -> Path:
-    """Télécharge le MP3 d'un épisode depuis un flux RSS public dans dest_dir."""
+def download_from_rss(
+    rss_url: str,
+    dest_dir: Path,
+    episode_title: str | None = None,
+    show_progress: bool = True,
+) -> Path:
+    """Télécharge l'audio d'un épisode depuis un flux RSS public avec pourcentage."""
     feed = feedparser.parse(rss_url)
-    entries = feed.entries or []
+    entries = getattr(feed, "entries", []) or []
     if not entries:
         raise RuntimeError("Aucun épisode trouvé dans ce flux RSS.")
 
@@ -24,7 +30,8 @@ def download_from_rss(rss_url: str, dest_dir: Path, episode_title: str | None = 
     if episode_title:
         needle = episode_title.lower()
         for entry in entries:
-            if needle in entry.get("title", "").lower():
+            title = (entry.get("title") or "").lower()
+            if needle in title:
                 chosen = entry
                 break
 
@@ -48,8 +55,36 @@ def download_from_rss(rss_url: str, dest_dir: Path, episode_title: str | None = 
 
     with httpx.stream("GET", audio_url, follow_redirects=True, timeout=180.0) as resp:
         resp.raise_for_status()
+        total_header = resp.headers.get("Content-Length")
+        total = int(total_header) if total_header and total_header.isdigit() else None
+        downloaded = 0
+        last_pct = -1
+
         with open(out_path, "wb") as f:
             for chunk in resp.iter_bytes(chunk_size=65536):
+                if not chunk:
+                    continue
                 f.write(chunk)
+                downloaded += len(chunk)
+
+                if show_progress:
+                    if total:
+                        pct = min(100, int(downloaded * 100 / total))
+                        if pct != last_pct:
+                            last_pct = pct
+                            mb_done = downloaded / (1024 * 1024)
+                            mb_total = total / (1024 * 1024)
+                            sys.stdout.write(
+                                f"\rTéléchargement MP3 : {pct:3d}% ({mb_done:.1f}/{mb_total:.1f} Mo)"
+                            )
+                            sys.stdout.flush()
+                    else:
+                        mb_done = downloaded / (1024 * 1024)
+                        sys.stdout.write(f"\rTéléchargement MP3 : {mb_done:.1f} Mo")
+                        sys.stdout.flush()
+
+    if show_progress:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
 
     return out_path
